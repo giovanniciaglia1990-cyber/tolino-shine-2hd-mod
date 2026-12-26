@@ -1,0 +1,12 @@
+# Segreti, chiavi di firma e configurazioni locali
+*_config.json
+*sync_config*.json
+*.jks
+*.keystore
+*.p12
+
+# Build temporanee e log
+build/
+*.log
+*.tmp
+.stickyhome_trigger
