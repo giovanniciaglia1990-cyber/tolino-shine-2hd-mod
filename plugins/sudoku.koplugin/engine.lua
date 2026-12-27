@@ -178,54 +178,66 @@ function Engine.solve_grid(input_grid, limit, rng)
     return first_sol, count
 end
 
--- Archivio curato offline di puzzle ESTREMO / base (tutti con soluzione unica)
-local EXTREME_SEEDS = {
-    "800000000003600000070090200050007000000045700000100030001000068008500010090000400",
-    "000000907000420180000705026100904000050000040000507009920108000034059000507000000",
-    "005300000800000020070010500400005300010070006003200080060500009004000030000009700",
-    "100007090030020008009600500005300900010080002600004000300000010040000007007000300",
-    "020000000000600003074080000000003002080040010600500000000010780500009000000000040",
-}
+-- Archivio certificato offline (generato e verificato con il risolutore logico a 10 tecniche di SudokuCore.cpp)
+local engine_dir = (debug.getinfo(1, "S").source or ""):sub(2):match("^(.*)[/\\]") or "."
+local PuzzlePack = dofile(engine_dir .. "/puzzle_pack.lua")
 
--- Genera un nuovo puzzle deterministico dato seed e difficoltà (hard / very_hard / extreme)
+-- Applica trasformazione isomorfa completa (cifre, bande/righe, pile/colonne, trasposizione):
+-- preserva al 100% unicità della soluzione e difficoltà logica esatta in <1 ms.
+local function transform_pair(given_str, sol_str, rng)
+    local base_g = Engine.str_to_grid(given_str)
+    local base_s = Engine.str_to_grid(sol_str)
+    local dmap = { 1, 2, 3, 4, 5, 6, 7, 8, 9 }
+    shuffle(dmap, rng)
+    local band_order = { 0, 1, 2 }
+    local stack_order = { 0, 1, 2 }
+    shuffle(band_order, rng)
+    shuffle(stack_order, rng)
+    local rows, cols = {}, {}
+    for _, b in ipairs(band_order) do
+        local rr = { 1, 2, 3 }
+        shuffle(rr, rng)
+        for _, dr in ipairs(rr) do rows[#rows + 1] = b * 3 + dr end
+    end
+    for _, s in ipairs(stack_order) do
+        local cc = { 1, 2, 3 }
+        shuffle(cc, rng)
+        for _, dc in ipairs(cc) do cols[#cols + 1] = s * 3 + dc end
+    end
+    local transpose = (rng(2) == 2)
+    local init, sol = {}, {}
+    for r = 1, 9 do
+        for c = 1, 9 do
+            local sr = transpose and cols[c] or rows[r]
+            local sc = transpose and rows[r] or cols[c]
+            local src_idx = (sr - 1) * 9 + sc
+            local dst_idx = (r - 1) * 9 + c
+            local gv = base_g[src_idx]
+            local sv = base_s[src_idx]
+            init[dst_idx] = gv > 0 and dmap[gv] or 0
+            sol[dst_idx] = sv > 0 and dmap[sv] or 0
+        end
+    end
+    return init, sol
+end
+
+-- Genera un nuovo puzzle deterministico con difficoltà logica certificata (hard / very_hard / extreme)
 function Engine.generate_puzzle(diff, seed)
     diff = Engine.norm_diff(diff)
     seed = math.floor(tonumber(seed) or (os.time() % 2000000000))
     if seed <= 0 then seed = 1234567 end
     local rng = make_rng(seed)
 
-    if diff == "extreme" then
-        -- Usa puzzle curato e applica permutazione valida (cifre / bande / pile)
-        local base = Engine.str_to_grid(EXTREME_SEEDS[(seed % #EXTREME_SEEDS) + 1])
-        local dmap = { 1, 2, 3, 4, 5, 6, 7, 8, 9 }
-        shuffle(dmap, rng)
-        local band_order = { 0, 1, 2 }
-        local stack_order = { 0, 1, 2 }
-        shuffle(band_order, rng)
-        shuffle(stack_order, rng)
-        local rows, cols = {}, {}
-        for _, b in ipairs(band_order) do
-            local rr = { 1, 2, 3 }; shuffle(rr, rng)
-            for _, dr in ipairs(rr) do rows[#rows + 1] = b * 3 + dr end
-        end
-        for _, s in ipairs(stack_order) do
-            local cc = { 1, 2, 3 }; shuffle(cc, rng)
-            for _, dc in ipairs(cc) do cols[#cols + 1] = s * 3 + dc end
-        end
-        local init = {}
-        for r = 1, 9 do
-            for c = 1, 9 do
-                local v = base[(rows[r] - 1) * 9 + cols[c]]
-                init[(r - 1) * 9 + c] = v > 0 and dmap[v] or 0
-            end
-        end
-        local sol = Engine.solve_grid(init, 1)
+    local pool = PuzzlePack[diff] or PuzzlePack.hard
+    if pool and #pool > 0 then
+        local entry = pool[rng(#pool)]
+        local init, sol = transform_pair(entry[1], entry[2], rng)
         return {
             seed = seed,
             difficulty = diff,
             initial_grid = Engine.grid_to_str(init),
             current_grid = Engine.grid_to_str(init),
-            solution_grid = sol and Engine.grid_to_str(sol) or "",
+            solution_grid = Engine.grid_to_str(sol),
             notes_mask = Engine.empty_notes(),
             elapsed_seconds = 0,
             status = "playing",
@@ -233,32 +245,12 @@ function Engine.generate_puzzle(diff, seed)
         }
     end
 
-    -- Genera griglia completa randomica e rimuove celle preservando unicità
+    -- Fallback di sicurezza (non dovrebbe mai essere raggiunto)
     local empty = {}
     for i = 1, 81 do empty[i] = 0 end
     local sol = Engine.solve_grid(empty, 1, rng)
     local init = {}
     for i = 1, 81 do init[i] = sol[i] end
-
-    local target_clues = (diff == "hard") and 32 or 26
-    local order = {}
-    for i = 1, 81 do order[i] = i end
-    shuffle(order, rng)
-
-    local clues = 81
-    for i = 1, 81 do
-        if clues <= target_clues then break end
-        local idx = order[i]
-        local backup = init[idx]
-        init[idx] = 0
-        local _, nsol = Engine.solve_grid(init, 2)
-        if nsol ~= 1 then
-            init[idx] = backup
-        else
-            clues = clues - 1
-        end
-    end
-
     return {
         seed = seed,
         difficulty = diff,
