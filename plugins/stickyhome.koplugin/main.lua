@@ -265,10 +265,10 @@ end
 function StickyHomeScreen:open_books_library()
     local books_dir = find_books_dir()
     self:close_to_koreader()
-    UIManager:nextTick(function()
-        -- Se c'e' un libro aperto sotto, torna alla libreria tramite evento nativo ShowFileManager
+    UIManager:scheduleIn(0.1, function()
+        -- Chiude correttamente ReaderUI tramite UIManager (mai chiamare onClose() direttamente!)
         if ReaderUI.instance then
-            pcall(function() ReaderUI.instance:onClose() end)
+            pcall(function() UIManager:close(ReaderUI.instance) end)
         end
         if books_dir then
             pcall(function() G_reader_settings:saveSetting("home_dir", books_dir) end)
@@ -285,14 +285,22 @@ end
 
 function StickyHomeScreen:open_book_direct(filepath)
     self:close_to_koreader()
-    UIManager:nextTick(function()
+    UIManager:scheduleIn(0.1, function()
         -- Se questo libro e' gia' il documento aperto sotto StickyHome, basta mostrarlo!
         if ReaderUI.instance and ReaderUI.instance.document and ReaderUI.instance.document.file == filepath then
             UIManager:setDirty("all", "full")
             return
         end
-        -- Percorso nativo ufficiale usato da FileChooser:onFileSelect in filemanager.lua
-        ReaderUI:showReader(filepath)
+        -- Percorso nativo ufficiale protetto con pcall per evitare crash/ANR al rientro dal tap
+        local ok, err = pcall(function()
+            ReaderUI:showReader(filepath)
+        end)
+        if not ok then
+            UIManager:show(InfoMessage:new{
+                text = _("Impossibile aprire il libro:\n") .. tostring(err),
+                timeout = 5,
+            })
+        end
     end)
 end
 
