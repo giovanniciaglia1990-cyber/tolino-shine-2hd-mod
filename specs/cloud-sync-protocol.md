@@ -5,11 +5,13 @@ Architettura **zero server domestici 24/7**, basata esclusivamente su servizi cl
 ---
 
 ## 1. Sincronizzazione Lettura (Libri)
-- **Server:** `https://sync.crosspointreader.com` (protocollo KOSync)
-- **Configurazione obbligatoria su entrambi i dispositivi:**
-  - `Document Matching`: **`Binary`** (`checksum_method = 0`)
-  - `Auto sync`: **`ON`**
-  - **Regola "File Gemello":** copiare lo stesso identico file `.epub` byte-per-byte su Sticky e Tolino (senza riconversioni o riscrittura metadati separata).
+- **Server:** `https://sync.crosspointreader.com` (protocollo KOSync nativo di KOReader `Progress sync`)
+- **Configurazione verificata su Tolino (`settings.reader.lua`):**
+  - `Document Matching`: **`Filename`** (`checksum_method = 1`) — confermato live che **CrossPlay / reTerminal Sticky** carica sull'hash del nome file (`md5("NomeLibro.epub")`).
+  - `Auto sync`: **`OFF`** (`auto_sync = false`) — **obbligatorio su Android 4.4.2** per evitare il blocco del thread UI oltre i 5 s (ANR/crash) all'apertura di un libro dalla preview Home. Usare *Pull/Push progress* manuale a libro aperto.
+  - `sync_forward = 1` (PROMPT), `sync_backward = 1` (PROMPT), `wifi_enable_action = "prompt"`.
+  - **Regola "File Gemello":** stesso nome file `.epub` esatto (e preferibilmente stesso file byte-per-byte) su Sticky e Tolino.
+- **Nota `crosspoint.koplugin`:** disattivato su `v2023.10` (spostato in `plugins_disabled/crosspoint.koplugin`) perché il suo worker in sottoprocesso (`turbo/sockaddr`) crashava sempre; la sincronizzazione posizione di lettura passa interamente da `Progress sync` nativo.
 
 ---
 
